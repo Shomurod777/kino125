@@ -10,6 +10,7 @@
 """
 
 import logging
+import os
 import sqlite3
 import time
 import json
@@ -24,8 +25,12 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeybo
 # ║                    ⚙️ BOT SOZLAMALARI                        ║
 # ╚══════════════════════════════════════════════════════════════╝
 
-BOT_TOKEN = "8830020943:AAHRDkdJ7edDDKPP_2hKfQZ0cViUDU_fP4c"
+BOT_TOKEN = os.environ.get('BOT_TOKEN', '').strip()
+DATABASE_PATH = os.environ.get('DATABASE_PATH', 'kino_bot.db')
 ADMIN_IDS = [8226153836]
+
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN muhit o'zgaruvchisi o'rnatilmagan")
 
 # Bot username (ishga tushganda avtomatik to'ldiriladi)
 BOT_USERNAME = "@kino_zonex_bot"
@@ -38,7 +43,6 @@ logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler('bot.log', encoding='utf-8'),
         logging.StreamHandler()
     ]
 )
@@ -56,7 +60,7 @@ bot = telebot.TeleBot(BOT_TOKEN, parse_mode='HTML')
 
 def create_database():
     """Ma'lumotlar bazasini yaratish va jadvallarni sozlash"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
 
     # Foydalanuvchilar jadvali
@@ -153,7 +157,7 @@ def create_database():
 
 def get_channels() -> list:
     """Bazadan barcha majburiy kanallarni olish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT channel_id, channel_name, channel_url FROM channels')
     rows = cursor.fetchall()
@@ -162,7 +166,7 @@ def get_channels() -> list:
 
 def add_channel(channel_id: str, channel_name: str, channel_url: str, added_by: int) -> bool:
     """Yangi kanal qo'shish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     try:
         cursor.execute(
@@ -179,7 +183,7 @@ def add_channel(channel_id: str, channel_name: str, channel_url: str, added_by: 
 
 def remove_channel(channel_id: str) -> bool:
     """Kanalni o'chirish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('DELETE FROM channels WHERE channel_id = ?', (channel_id,))
     conn.commit()
@@ -195,7 +199,7 @@ def remove_channel(channel_id: str) -> bool:
 
 def get_user(user_id: int) -> Optional[dict]:
     """Foydalanuvchini bazadan olish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM users WHERE user_id = ?', (user_id,))
     row = cursor.fetchone()
@@ -213,7 +217,7 @@ def register_user(user_id: int, username: str, full_name: str, referred_by: int 
     import string
     referral_code = ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
 
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     try:
         cursor.execute('''
@@ -239,7 +243,7 @@ def register_user(user_id: int, username: str, full_name: str, referred_by: int 
 
 def update_user_status(user_id: int, status: str, days: int = 0) -> bool:
     """Foydalanuvchi statusini yangilash. days=0 — cheksiz/standart"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     expires_at = None
     if status in ['premium'] and days > 0:
@@ -255,7 +259,7 @@ def update_user_status(user_id: int, status: str, days: int = 0) -> bool:
 
 def check_and_expire_status(user_id: int) -> str:
     """Foydalanuvchi statusi muddati tugaganmi tekshiradi va kerak bo'lsa standartga tushiradi"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT status, status_expires_at FROM users WHERE user_id = ?', (user_id,))
     row = cursor.fetchone()
@@ -280,7 +284,7 @@ def check_and_expire_status(user_id: int) -> str:
 
 def get_all_users() -> list:
     """Barcha foydalanuvchilarni olish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT user_id FROM users')
     users = [row[0] for row in cursor.fetchall()]
@@ -289,7 +293,7 @@ def get_all_users() -> list:
 
 def get_users_count() -> dict:
     """Foydalanuvchilar sonini olish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT status, COUNT(*) FROM users GROUP BY status')
     counts = dict(cursor.fetchall())
@@ -301,7 +305,7 @@ def get_users_count() -> dict:
 
 def check_spam(user_id: int) -> bool:
     """Spam tekshirish - 1 daqiqada 10 ta xabardan ko'p yuborsa to'xtatish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT spam_count, last_spam_time FROM users WHERE user_id = ?', (user_id,))
     row = cursor.fetchone()
@@ -315,7 +319,7 @@ def check_spam(user_id: int) -> bool:
 
     if current_time - last_spam_time > 60:
         # 1 daqiqa o'tgan, hisoblagichni qayta boshlash
-        conn = sqlite3.connect('kino_bot.db')
+        conn = sqlite3.connect(DATABASE_PATH)
         cursor = conn.cursor()
         cursor.execute('UPDATE users SET spam_count = 1, last_spam_time = ? WHERE user_id = ?',
                       (current_time, user_id))
@@ -326,7 +330,7 @@ def check_spam(user_id: int) -> bool:
     if spam_count >= 10:
         return True
 
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('UPDATE users SET spam_count = spam_count + 1 WHERE user_id = ?', (user_id,))
     conn.commit()
@@ -339,7 +343,7 @@ def check_spam(user_id: int) -> bool:
 
 def get_movie(code: str) -> Optional[dict]:
     """Kino kodini qidirish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT * FROM movies WHERE code = ?', (code.strip(),))
     row = cursor.fetchone()
@@ -355,7 +359,7 @@ def add_movie(code: str, title: str, description: str, file_id: str,
               file_type: str, category: str, is_vip: int, is_premium: int,
               added_by: int) -> bool:
     """Yangi kino qo'shish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     try:
         cursor.execute('''
@@ -374,7 +378,7 @@ def add_movie(code: str, title: str, description: str, file_id: str,
 
 def delete_movie(code: str) -> bool:
     """Kinoni o'chirish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('DELETE FROM movies WHERE code = ?', (code,))
     conn.commit()
@@ -384,7 +388,7 @@ def delete_movie(code: str) -> bool:
 
 def increment_views(code: str):
     """Ko'rishlar sonini oshirish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('UPDATE movies SET views = views + 1 WHERE code = ?', (code,))
     conn.commit()
@@ -392,7 +396,7 @@ def increment_views(code: str):
 
 def get_popular_movies(limit: int = 10) -> list:
     """Eng mashhur kinolar"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT code, title, views, category FROM movies ORDER BY views DESC LIMIT ?', (limit,))
     movies = cursor.fetchall()
@@ -401,7 +405,7 @@ def get_popular_movies(limit: int = 10) -> list:
 
 def get_latest_movies(limit: int = 10) -> list:
     """So'nggi qo'shilgan kinolar"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT code, title, added_at, category FROM movies ORDER BY added_at DESC LIMIT ?', (limit,))
     movies = cursor.fetchall()
@@ -410,7 +414,7 @@ def get_latest_movies(limit: int = 10) -> list:
 
 def get_movies_by_category(category: str) -> list:
     """Kategoriya bo'yicha kinolar"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT code, title, views FROM movies WHERE category = ?', (category,))
     movies = cursor.fetchall()
@@ -419,7 +423,7 @@ def get_movies_by_category(category: str) -> list:
 
 def search_movies(query: str) -> list:
     """Kino qidirish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT code, title, category FROM movies WHERE title LIKE ? OR description LIKE ?',
                   (f'%{query}%', f'%{query}%'))
@@ -429,7 +433,7 @@ def search_movies(query: str) -> list:
 
 def get_all_categories() -> list:
     """Barcha kategoriyalar"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT DISTINCT category, COUNT(*) as cnt FROM movies GROUP BY category')
     categories = cursor.fetchall()
@@ -438,7 +442,7 @@ def get_all_categories() -> list:
 
 def rate_movie(user_id: int, movie_code: str, rating: int) -> str:
     """Kinoni baholash"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     try:
         cursor.execute('INSERT INTO ratings (user_id, movie_code, rating) VALUES (?, ?, ?)',
@@ -467,7 +471,7 @@ def rate_movie(user_id: int, movie_code: str, rating: int) -> str:
 
 def claim_daily_bonus(user_id: int) -> tuple:
     """Kunlik bonus olish"""
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('SELECT last_bonus_date, bonus_points FROM users WHERE user_id = ?', (user_id,))
     row = cursor.fetchone()
@@ -487,7 +491,7 @@ def claim_daily_bonus(user_id: int) -> tuple:
         return False, current_points, f"{hours} soat {minutes} daqiqadan so'ng"
 
     bonus = 100
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
     cursor.execute('UPDATE users SET bonus_points = bonus_points + ?, last_bonus_date = ? WHERE user_id = ?',
                   (bonus, today, user_id))
@@ -1113,7 +1117,7 @@ def stats_command(message):
         bot.send_message(user_id, "❌ Sizda admin huquqlari yo'q!")
         return
 
-    conn = sqlite3.connect('kino_bot.db')
+    conn = sqlite3.connect(DATABASE_PATH)
     cursor = conn.cursor()
 
     cursor.execute('SELECT COUNT(*) FROM users')
@@ -1833,11 +1837,6 @@ def main():
     global BOT_USERNAME
     logger.info("🚀 KODLI KINO BOT ishga tushmoqda...")
 
-    # Bot tokenini tekshirish
-    if not BOT_TOKEN or BOT_TOKEN == "YOUR_BOT_TOKEN":
-        logger.critical("❌ BOT_TOKEN o'rnatilmagan! bot.py faylida BOT_TOKEN o'zgartiring.")
-        return
-
     if not ADMIN_IDS or ADMIN_IDS == [0]:
         logger.warning("⚠️ ADMIN_IDS o'rnatilmagan! bot.py faylida ADMIN_IDS ga o'z ID ingizni qo'shing.")
 
@@ -1852,7 +1851,7 @@ def main():
     except Exception as e:
         logger.error(f"❌ Bot ma'lumotlarini olishda xato: {e}")
         logger.critical("❌ BOT_TOKEN noto'g'ri yoki internet aloqasi yo'q. Tekshiring va qayta urinib ko'ring.")
-        return
+        raise SystemExit(1) from e
 
     logger.info("✅ Bot muvaffaqiyatli ishga tushdi!")
     logger.info(f"👑 Admin ID lari: {ADMIN_IDS}")
